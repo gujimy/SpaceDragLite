@@ -1,0 +1,70 @@
+{
+  "default_bindings": [
+    {
+      "controller_type": "vive_controller",
+      "binding_url": "default_action_manifests/spacedraglite_default_vive_controller.json"
+    },
+    {
+      "controller_type": "holographic_controller",
+      "binding_url": "default_action_manifests/spacedraglite_default_wmr.json"
+    },
+    {
+      "controller_type": "knuckles",
+      "binding_url": "default_action_manifests/spacedraglite_default_knuckles.json"
+    },
+    {
+      "controller_type": "oculus_touch",
+      "binding_url": "default_action_manifests/spacedraglite_default_touch.json"
+    },
+    {
+      "controller_type": "hpmotioncontroller",
+      "binding_url": "default_action_manifests/spacedraglite_default_hp_wmr.json"
+    }
+  ],
+  "actions": [
+    {
+      "name": "/actions/main/in/LeftHandSpaceDrag",
+      "requirement": "optional",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/main/in/RightHandSpaceDrag",
+      "requirement": "optional",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/main/in/ResetLeft",
+      "requirement": "optional",
+      "type": "boolean"
+    },
+    {
+      "name": "/actions/main/in/ResetRight",
+      "requirement": "optional",
+      "type": "boolean"
+    }
+  ],
+  "action_sets": [
+    {
+      "name": "/actions/main",
+      "usage": "leftright"
+    }
+  ],
+  "localization": [
+    {
+      "language_tag": "en_US",
+      "/actions/main": "Main",
+      "/actions/main/in/LeftHandSpaceDrag": "Left Hand Space Drag",
+      "/actions/main/in/RightHandSpaceDrag": "Right Hand Space Drag",
+      "/actions/main/in/ResetLeft": "Reset Left",
+      "/actions/main/in/ResetRight": "Reset Right"
+    },
+    {
+      "language_tag": "zh_CN",
+      "/actions/main": "主动作",
+      "/actions/main/in/LeftHandSpaceDrag": "左手空间拖拽",
+      "/actions/main/in/RightHandSpaceDrag": "右手空间拖拽",
+      "/actions/main/in/ResetLeft": "左手重置键",
+      "/actions/main/in/ResetRight": "右手重置键"
+    }
+  ]
+}

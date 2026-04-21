@@ -1,0 +1,22 @@
+{
+  "source": "builtin",
+  "applications": [
+    {
+      "app_key": "steam.overlay.spacedraglite",
+      "launch_type": "binary",
+      "binary_path_windows": "SpaceDragLite.exe",
+      "is_dashboard_overlay": true,
+      "strings": {
+        "en_us": {
+          "name": "Space Drag Lite",
+          "description": "Space drag utility"
+        },
+        "zh_cn": {
+          "name": "Space Drag Lite",
+          "description": "空间拖拽工具"
+        }
+      }
+    }
+  ]
+}
+
