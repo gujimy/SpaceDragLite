@@ -423,21 +423,37 @@ private:
 class SpaceDragEngine
 {
 public:
-    void init( const vr::HmdMatrix34_t& base, const Config& cfg )
+    void init( const Config& cfg )
     {
-        m_baseStanding = base;
         m_cfg = cfg;
         m_initialized = true;
+        m_hasBasePose = false;
+        m_resetLatch = false;
+        m_offset = { 0.0, 0.0, 0.0 };
+        m_lastPos = { 0.0, 0.0, 0.0 };
+        m_activeHand = vr::TrackedControllerRole_Invalid;
     }
 
     void updateConfig( const Config& cfg ) { m_cfg = cfg; }
     void setRunning( bool v ) { m_running = v; }
     bool running() const { return m_running; }
+    bool hasBasePose() const { return m_hasBasePose; }
+
+    bool primeBasePose( std::wstring& err )
+    {
+        return syncBaseFromRuntime( err );
+    }
 
     void tick( const SteamVrInput& input )
     {
         if ( !m_initialized || !m_running || !vr::VRSystem()
              || !vr::VRChaperoneSetup() )
+        {
+            return;
+        }
+
+        std::wstring ignoredErr;
+        if ( !syncBaseFromRuntime( ignoredErr ) )
         {
             return;
         }
@@ -518,26 +534,74 @@ public:
             m_activeHand = vr::TrackedControllerRole_Invalid;
         }
 
-        vr::HmdMatrix34_t out = m_baseStanding;
-        out.m[0][3] = m_baseStanding.m[0][3]
-                      + static_cast<float>( m_baseStanding.m[0][0] * m_offset[0]
-                                            + m_baseStanding.m[0][1] * m_offset[1]
-                                            + m_baseStanding.m[0][2] * m_offset[2] );
-        out.m[1][3] = m_baseStanding.m[1][3]
-                      + static_cast<float>( m_baseStanding.m[1][0] * m_offset[0]
-                                            + m_baseStanding.m[1][1] * m_offset[1]
-                                            + m_baseStanding.m[1][2] * m_offset[2] );
-        out.m[2][3] = m_baseStanding.m[2][3]
-                      + static_cast<float>( m_baseStanding.m[2][0] * m_offset[0]
-                                            + m_baseStanding.m[2][1] * m_offset[1]
-                                            + m_baseStanding.m[2][2] * m_offset[2] );
+        vr::HmdMatrix34_t out = buildOutputPose();
 
         vr::VRChaperoneSetup()->SetWorkingStandingZeroPoseToRawTrackingPose( &out );
         vr::VRChaperoneSetup()->ShowWorkingSetPreview();
     }
 
 private:
+    static std::array<double, 3> transformOffset(
+        const vr::HmdMatrix34_t& pose,
+        const std::array<double, 3>& offset )
+    {
+        return {
+            pose.m[0][0] * offset[0] + pose.m[0][1] * offset[1]
+                + pose.m[0][2] * offset[2],
+            pose.m[1][0] * offset[0] + pose.m[1][1] * offset[1]
+                + pose.m[1][2] * offset[2],
+            pose.m[2][0] * offset[0] + pose.m[2][1] * offset[1]
+                + pose.m[2][2] * offset[2]
+        };
+    }
+
+    bool syncBaseFromRuntime( std::wstring& err )
+    {
+        if ( !vr::VRChaperoneSetup() )
+        {
+            err = L"VRChaperoneSetup 不可用";
+            m_hasBasePose = false;
+            m_activeHand = vr::TrackedControllerRole_Invalid;
+            return false;
+        }
+
+        vr::HmdMatrix34_t current {};
+        if ( !vr::VRChaperoneSetup()->GetWorkingStandingZeroPoseToRawTrackingPose(
+                 &current ) )
+        {
+            err = L"读取 Standing Pose 失败";
+            m_hasBasePose = false;
+            m_activeHand = vr::TrackedControllerRole_Invalid;
+            return false;
+        }
+
+        m_baseStanding = current;
+        const auto appliedOffset = transformOffset( current, m_offset );
+        m_baseStanding.m[0][3]
+            = current.m[0][3] - static_cast<float>( appliedOffset[0] );
+        m_baseStanding.m[1][3]
+            = current.m[1][3] - static_cast<float>( appliedOffset[1] );
+        m_baseStanding.m[2][3]
+            = current.m[2][3] - static_cast<float>( appliedOffset[2] );
+        m_hasBasePose = true;
+        return true;
+    }
+
+    vr::HmdMatrix34_t buildOutputPose() const
+    {
+        vr::HmdMatrix34_t out = m_baseStanding;
+        const auto translatedOffset = transformOffset( m_baseStanding, m_offset );
+        out.m[0][3]
+            = m_baseStanding.m[0][3] + static_cast<float>( translatedOffset[0] );
+        out.m[1][3]
+            = m_baseStanding.m[1][3] + static_cast<float>( translatedOffset[1] );
+        out.m[2][3]
+            = m_baseStanding.m[2][3] + static_cast<float>( translatedOffset[2] );
+        return out;
+    }
+
     bool m_initialized = false;
+    bool m_hasBasePose = false;
     bool m_running = true;
     bool m_resetLatch = false;
     Config m_cfg {};
@@ -745,6 +809,32 @@ private:
         if ( m_hStatus )
         {
             SetWindowTextW( m_hStatus, m_status.c_str() );
+        }
+    }
+
+    void setAutoStartCheckbox( bool checked )
+    {
+        SendDlgItemMessageW( m_hwnd,
+                             IdCheckAutoStart,
+                             BM_SETCHECK,
+                             checked ? BST_CHECKED : BST_UNCHECKED,
+                             0 );
+    }
+
+    void refreshRuntimeStatus()
+    {
+        if ( !m_persistentStartupWarning.empty() )
+        {
+            setStatus( L"状态：运行中（部分初始化失败） "
+                       + m_persistentStartupWarning );
+        }
+        else if ( m_waitingForBasePose )
+        {
+            setStatus( L"状态：等待 Standing Pose 就绪" );
+        }
+        else
+        {
+            setStatus( L"状态：运行中" );
         }
     }
 
@@ -971,6 +1061,7 @@ private:
         WIN32_FIND_DATAW fd {};
         const std::wstring pattern = joinPath( inputDir, L"*spacedraglite*" );
         HANDLE hFind = FindFirstFileW( pattern.c_str(), &fd );
+        std::vector<std::wstring> failedFiles;
         if ( hFind != INVALID_HANDLE_VALUE )
         {
             do
@@ -978,10 +1069,47 @@ private:
                 if ( ( fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) == 0 )
                 {
                     const std::wstring f = joinPath( inputDir, fd.cFileName );
-                    DeleteFileW( f.c_str() );
+                    if ( !DeleteFileW( f.c_str() ) )
+                    {
+                        failedFiles.push_back( fd.cFileName );
+                    }
                 }
             } while ( FindNextFileW( hFind, &fd ) );
+            const DWORD findErr = GetLastError();
             FindClose( hFind );
+            if ( findErr != ERROR_NO_MORE_FILES )
+            {
+                err = L"遍历 input 绑定目录失败";
+                return false;
+            }
+        }
+        else
+        {
+            const DWORD findErr = GetLastError();
+            if ( findErr != ERROR_FILE_NOT_FOUND && findErr != ERROR_PATH_NOT_FOUND )
+            {
+                err = L"读取 input 绑定目录失败";
+                return false;
+            }
+        }
+
+        if ( !failedFiles.empty() )
+        {
+            err = L"删除绑定覆盖文件失败：";
+            for ( size_t i = 0; i < failedFiles.size(); ++i )
+            {
+                if ( i > 0 )
+                {
+                    err += L"，";
+                }
+                err += failedFiles[i];
+                if ( i >= 2 && failedFiles.size() > 3 )
+                {
+                    err += L" 等";
+                    break;
+                }
+            }
+            return false;
         }
         return true;
     }
@@ -1009,6 +1137,8 @@ private:
             return;
         }
 
+        m_persistentStartupWarning.clear();
+        m_waitingForBasePose = false;
         std::vector<std::wstring> startupWarnings;
         std::wstring mErr;
         if ( !installManifest( mErr ) )
@@ -1021,21 +1151,19 @@ private:
             startupWarnings.push_back( L"自启动设置失败：" + aErr );
         }
 
-        vr::HmdMatrix34_t base {};
-        if ( vr::VRChaperoneSetup() )
+        if ( !startupWarnings.empty() )
         {
-            vr::VRChaperoneSetup()->GetWorkingStandingZeroPoseToRawTrackingPose( &base );
+            m_persistentStartupWarning = startupWarnings.front();
         }
-        m_engine.init( base, m_cfg );
+
+        m_engine.init( m_cfg );
         m_engine.setRunning( true );
-        if ( startupWarnings.empty() )
+        std::wstring baseErr;
+        if ( !m_engine.primeBasePose( baseErr ) )
         {
-            setStatus( L"状态：运行中" );
+            m_waitingForBasePose = true;
         }
-        else
-        {
-            setStatus( L"状态：运行中（部分初始化失败） " + startupWarnings.front() );
-        }
+        refreshRuntimeStatus();
     }
 
     bool processVrLifecycleEvents()
@@ -1072,8 +1200,14 @@ private:
         {
             return;
         }
+        const bool hadBasePose = m_engine.hasBasePose();
         m_input.update();
         m_engine.tick( m_input );
+        if ( m_waitingForBasePose && !hadBasePose && m_engine.hasBasePose() )
+        {
+            m_waitingForBasePose = false;
+            refreshRuntimeStatus();
+        }
     }
 
     void onCommand( int id )
@@ -1094,12 +1228,13 @@ private:
         {
             const auto checked
                 = SendDlgItemMessageW( m_hwnd, IdCheckAutoStart, BM_GETCHECK, 0, 0 );
-            m_cfg.autoStart = ( checked == BST_CHECKED );
-            saveConfig();
+            const bool requestedAutoStart = ( checked == BST_CHECKED );
+            const bool previousAutoStart = m_cfg.autoStart;
 
             std::wstring e1;
             if ( !installManifest( e1 ) )
             {
+                setAutoStartCheckbox( previousAutoStart );
                 MessageBoxW( m_hwnd,
                              e1.c_str(),
                              L"清单错误",
@@ -1107,14 +1242,18 @@ private:
                 return;
             }
             std::wstring e2;
-            if ( !setAutoStart( m_cfg.autoStart, e2 ) )
+            if ( !setAutoStart( requestedAutoStart, e2 ) )
             {
+                setAutoStartCheckbox( previousAutoStart );
                 MessageBoxW( m_hwnd,
                              e2.c_str(),
                              L"自启动错误",
                              MB_OK | MB_ICONWARNING );
                 return;
             }
+            m_cfg.autoStart = requestedAutoStart;
+            m_persistentStartupWarning.clear();
+            saveConfig();
             setStatus( L"状态：自启动设置已自动保存" );
             break;
         }
@@ -1158,8 +1297,10 @@ private:
     HWND m_hStatus = nullptr;
     bool m_vrReady = false;
     bool m_startMinimized = false;
+    bool m_waitingForBasePose = false;
     Config m_cfg {};
     std::wstring m_status;
+    std::wstring m_persistentStartupWarning;
     SteamVrInput m_input;
     SpaceDragEngine m_engine;
 };
