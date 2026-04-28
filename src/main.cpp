@@ -26,6 +26,8 @@ constexpr const wchar_t* kMutexName = L"Global\\SpaceDragLite.SingleInstance";
 constexpr int kAppIconResourceId = 101;
 constexpr UINT_PTR kMainTimerId = 1;
 constexpr UINT kMainTimerMs = 16;
+constexpr UINT kTrayIconMsg = WM_APP + 1;
+constexpr UINT kTrayIconId = 1;
 constexpr double kDefaultDragMultiplier = 1.0;
 constexpr double kDefaultMaxStepMeters = 0.75;
 constexpr int kUiMargin = 14;
@@ -671,13 +673,45 @@ private:
     {
         switch ( msg )
         {
+        case WM_SIZE:
+            if ( wParam == SIZE_MINIMIZED )
+            {
+                hideToTray();
+                return 0;
+            }
+            break;
+        case kTrayIconMsg:
+            if ( lParam == WM_LBUTTONUP || lParam == WM_LBUTTONDBLCLK )
+            {
+                restoreFromTray();
+            }
+            else if ( lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU )
+            {
+                showTrayMenu();
+            }
+            return 0;
         case WM_COMMAND:
+            if ( lParam == 0 )
+            {
+                switch ( LOWORD( wParam ) )
+                {
+                case 1:
+                    restoreFromTray();
+                    return 0;
+                case 2:
+                    DestroyWindow( m_hwnd );
+                    return 0;
+                default:
+                    break;
+                }
+            }
             onCommand( LOWORD( wParam ) );
             return 0;
         case WM_TIMER:
             onTick();
             return 0;
         case WM_DESTROY:
+            removeTrayIcon();
             cleanup();
             PostQuitMessage( 0 );
             return 0;
@@ -742,6 +776,11 @@ private:
             return false;
         }
 
+        if ( !addTrayIcon() )
+        {
+            return false;
+        }
+
         CreateWindowExW( 0,
                          L"BUTTON",
                          L"随 SteamVR 自动启动",
@@ -783,8 +822,75 @@ private:
                                      nullptr );
 
         ShowWindow( m_hwnd, m_startMinimized ? SW_SHOWMINIMIZED : SW_SHOW );
+        if ( m_startMinimized )
+        {
+            hideToTray();
+        }
         UpdateWindow( m_hwnd );
         return true;
+    }
+
+    bool addTrayIcon()
+    {
+        ZeroMemory( &m_nid, sizeof( m_nid ) );
+        m_nid.cbSize = sizeof( m_nid );
+        m_nid.hWnd = m_hwnd;
+        m_nid.uID = kTrayIconId;
+        m_nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        m_nid.uCallbackMessage = kTrayIconMsg;
+        m_nid.hIcon = static_cast<HICON>( LoadImageW( m_hInst,
+                                                      MAKEINTRESOURCEW(
+                                                          kAppIconResourceId ),
+                                                      IMAGE_ICON,
+                                                      16,
+                                                      16,
+                                                      LR_DEFAULTCOLOR ) );
+        if ( !m_nid.hIcon )
+        {
+            m_nid.hIcon = LoadIconW( nullptr, IDI_APPLICATION );
+        }
+        lstrcpynW( m_nid.szTip, L"SpaceDragLite", ARRAYSIZE( m_nid.szTip ) );
+        m_trayIconAdded = Shell_NotifyIconW( NIM_ADD, &m_nid ) != FALSE;
+        return m_trayIconAdded;
+    }
+
+    void removeTrayIcon()
+    {
+        if ( m_trayIconAdded )
+        {
+            Shell_NotifyIconW( NIM_DELETE, &m_nid );
+            m_trayIconAdded = false;
+        }
+    }
+
+    void hideToTray()
+    {
+        ShowWindow( m_hwnd, SW_HIDE );
+    }
+
+    void restoreFromTray()
+    {
+        ShowWindow( m_hwnd, SW_RESTORE );
+        SetForegroundWindow( m_hwnd );
+    }
+
+    void showTrayMenu()
+    {
+        HMENU menu = CreatePopupMenu();
+        if ( !menu )
+        {
+            return;
+        }
+        AppendMenuW( menu, MF_STRING, 1, L"显示主窗口" );
+        AppendMenuW( menu, MF_SEPARATOR, 0, nullptr );
+        AppendMenuW( menu, MF_STRING, 2, L"退出" );
+
+        POINT pt {};
+        GetCursorPos( &pt );
+        SetForegroundWindow( m_hwnd );
+        TrackPopupMenu(
+            menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, m_hwnd, nullptr );
+        DestroyMenu( menu );
     }
 
     void createButton( int id, const wchar_t* text, int x, int y )
@@ -1295,6 +1401,8 @@ private:
     HINSTANCE m_hInst = nullptr;
     HWND m_hwnd = nullptr;
     HWND m_hStatus = nullptr;
+    NOTIFYICONDATAW m_nid {};
+    bool m_trayIconAdded = false;
     bool m_vrReady = false;
     bool m_startMinimized = false;
     bool m_waitingForBasePose = false;
