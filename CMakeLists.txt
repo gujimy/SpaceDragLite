@@ -38,7 +38,7 @@ target_link_libraries(SpaceDragLite PRIVATE
 )
 
 if(MSVC)
-    target_compile_options(SpaceDragLite PRIVATE /W4 /O2 /GL)
+    target_compile_options(SpaceDragLite PRIVATE /W4 /O2 /GL /utf-8)
     target_link_options(SpaceDragLite PRIVATE /LTCG /OPT:REF /OPT:ICF)
 endif()
 

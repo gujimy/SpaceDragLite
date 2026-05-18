@@ -431,6 +431,8 @@ public:
         m_initialized = true;
         m_hasBasePose = false;
         m_resetLatch = false;
+        m_poseDirty = true;
+        m_resetJustFired = false;
         m_offset = { 0.0, 0.0, 0.0 };
         m_lastPos = { 0.0, 0.0, 0.0 };
         m_activeHand = vr::TrackedControllerRole_Invalid;
@@ -454,10 +456,13 @@ public:
             return;
         }
 
-        std::wstring ignoredErr;
-        if ( !syncBaseFromRuntime( ignoredErr ) )
+        if ( !m_hasBasePose )
         {
-            return;
+            std::wstring ignoredErr;
+            if ( !syncBaseFromRuntime( ignoredErr ) )
+            {
+                return;
+            }
         }
 
         const bool leftDrag = input.leftDrag();
@@ -468,25 +473,34 @@ public:
         {
             m_offset = { 0.0, 0.0, 0.0 };
             m_activeHand = vr::TrackedControllerRole_Invalid;
+            m_resetJustFired = true;
+            if ( m_hasBasePose )
+            {
+                m_baseStanding = m_originPose;
+                m_poseDirty = true;
+            }
         }
         m_resetLatch = resetNow;
 
         vr::ETrackedControllerRole req = vr::TrackedControllerRole_Invalid;
-        if ( m_activeHand == vr::TrackedControllerRole_LeftHand && leftDrag )
+        if ( !m_resetJustFired )
         {
-            req = vr::TrackedControllerRole_LeftHand;
-        }
-        else if ( m_activeHand == vr::TrackedControllerRole_RightHand && rightDrag )
-        {
-            req = vr::TrackedControllerRole_RightHand;
-        }
-        else if ( rightDrag )
-        {
-            req = vr::TrackedControllerRole_RightHand;
-        }
-        else if ( leftDrag )
-        {
-            req = vr::TrackedControllerRole_LeftHand;
+            if ( m_activeHand == vr::TrackedControllerRole_LeftHand && leftDrag )
+            {
+                req = vr::TrackedControllerRole_LeftHand;
+            }
+            else if ( m_activeHand == vr::TrackedControllerRole_RightHand && rightDrag )
+            {
+                req = vr::TrackedControllerRole_RightHand;
+            }
+            else if ( rightDrag )
+            {
+                req = vr::TrackedControllerRole_RightHand;
+            }
+            else if ( leftDrag )
+            {
+                req = vr::TrackedControllerRole_LeftHand;
+            }
         }
 
         vr::TrackedDevicePose_t poses[vr::k_unMaxTrackedDeviceCount] {};
@@ -525,6 +539,7 @@ public:
                         m_offset[0] += d[0];
                         m_offset[1] += d[1];
                         m_offset[2] += d[2];
+                        m_poseDirty = true;
                     }
                 }
                 m_lastPos = cur;
@@ -536,10 +551,15 @@ public:
             m_activeHand = vr::TrackedControllerRole_Invalid;
         }
 
-        vr::HmdMatrix34_t out = buildOutputPose();
-
-        vr::VRChaperoneSetup()->SetWorkingStandingZeroPoseToRawTrackingPose( &out );
-        vr::VRChaperoneSetup()->ShowWorkingSetPreview();
+        if ( m_poseDirty )
+        {
+            vr::HmdMatrix34_t out = buildOutputPose();
+            vr::VRChaperoneSetup()->SetWorkingStandingZeroPoseToRawTrackingPose(
+                &out );
+            vr::VRChaperoneSetup()->ShowWorkingSetPreview();
+            m_poseDirty = false;
+        }
+        m_resetJustFired = false;
     }
 
 private:
@@ -577,6 +597,11 @@ private:
             return false;
         }
 
+        if ( !m_hasBasePose )
+        {
+            m_originPose = current;
+        }
+
         m_baseStanding = current;
         const auto appliedOffset = transformOffset( current, m_offset );
         m_baseStanding.m[0][3]
@@ -586,6 +611,7 @@ private:
         m_baseStanding.m[2][3]
             = current.m[2][3] - static_cast<float>( appliedOffset[2] );
         m_hasBasePose = true;
+        m_poseDirty = true;
         return true;
     }
 
@@ -606,8 +632,11 @@ private:
     bool m_hasBasePose = false;
     bool m_running = true;
     bool m_resetLatch = false;
+    bool m_poseDirty = true;
+    bool m_resetJustFired = false;
     Config m_cfg {};
     vr::HmdMatrix34_t m_baseStanding {};
+    vr::HmdMatrix34_t m_originPose {};
     std::array<double, 3> m_offset { 0.0, 0.0, 0.0 };
     std::array<double, 3> m_lastPos { 0.0, 0.0, 0.0 };
     vr::ETrackedControllerRole m_activeHand = vr::TrackedControllerRole_Invalid;

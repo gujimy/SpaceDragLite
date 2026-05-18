@@ -52,6 +52,8 @@ build_spacedraglite.bat
 
 ## 故障排查
 
+ - 软件存放目录避免使用中文路径
+
 - 自启动看起来未生效：
   - 先在桌面窗口勾选 `随 SteamVR 自动启动`（会自动保存）
   - 完全退出 SteamVR 后重新启动
@@ -60,3 +62,4 @@ build_spacedraglite.bat
 - 绑定异常：
   - 点击 `重置 SteamVR 绑定为默认值`
   - 重启 SteamVR 后重新测试
+
