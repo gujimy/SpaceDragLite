@@ -21,6 +21,7 @@
 namespace
 {
 constexpr const char* kAppKey = "steam.overlay.spacedraglite";
+constexpr const char* kAppVersion = "v0.1";
 constexpr const char* kSteamLaunchArg = "--steamvr-launch";
 constexpr const wchar_t* kMutexName = L"Global\\SpaceDragLite.SingleInstance";
 constexpr int kAppIconResourceId = 101;
@@ -431,9 +432,9 @@ public:
         m_initialized = true;
         m_hasBasePose = false;
         m_resetLatch = false;
-        m_poseDirty = true;
         m_resetJustFired = false;
         m_offset = { 0.0, 0.0, 0.0 };
+        m_oldOffset = { 0.0, 0.0, 0.0 };
         m_lastPos = { 0.0, 0.0, 0.0 };
         m_activeHand = vr::TrackedControllerRole_Invalid;
     }
@@ -477,7 +478,6 @@ public:
             if ( m_hasBasePose )
             {
                 m_baseStanding = m_originPose;
-                m_poseDirty = true;
             }
         }
         m_resetLatch = resetNow;
@@ -539,7 +539,6 @@ public:
                         m_offset[0] += d[0];
                         m_offset[1] += d[1];
                         m_offset[2] += d[2];
-                        m_poseDirty = true;
                     }
                 }
                 m_lastPos = cur;
@@ -551,13 +550,14 @@ public:
             m_activeHand = vr::TrackedControllerRole_Invalid;
         }
 
-        if ( m_poseDirty )
+        if ( m_offset[0] != m_oldOffset[0] || m_offset[1] != m_oldOffset[1]
+             || m_offset[2] != m_oldOffset[2] )
         {
             vr::HmdMatrix34_t out = buildOutputPose();
             vr::VRChaperoneSetup()->SetWorkingStandingZeroPoseToRawTrackingPose(
                 &out );
             vr::VRChaperoneSetup()->ShowWorkingSetPreview();
-            m_poseDirty = false;
+            m_oldOffset = m_offset;
         }
         m_resetJustFired = false;
     }
@@ -611,7 +611,6 @@ private:
         m_baseStanding.m[2][3]
             = current.m[2][3] - static_cast<float>( appliedOffset[2] );
         m_hasBasePose = true;
-        m_poseDirty = true;
         return true;
     }
 
@@ -632,12 +631,12 @@ private:
     bool m_hasBasePose = false;
     bool m_running = true;
     bool m_resetLatch = false;
-    bool m_poseDirty = true;
     bool m_resetJustFired = false;
     Config m_cfg {};
     vr::HmdMatrix34_t m_baseStanding {};
     vr::HmdMatrix34_t m_originPose {};
     std::array<double, 3> m_offset { 0.0, 0.0, 0.0 };
+    std::array<double, 3> m_oldOffset { 0.0, 0.0, 0.0 };
     std::array<double, 3> m_lastPos { 0.0, 0.0, 0.0 };
     vr::ETrackedControllerRole m_activeHand = vr::TrackedControllerRole_Invalid;
 };
@@ -788,8 +787,8 @@ private:
                             0 );
 
         m_hwnd = CreateWindowExW( 0,
-                                  L"SpaceDragLiteMainWindow",
-                                  L"SpaceDragLite",
+                                   L"SpaceDragLiteMainWindow",
+                                   L"SpaceDragLite v0.1",
                                   WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX
                                       & ~WS_THICKFRAME,
                                   CW_USEDEFAULT,
@@ -878,7 +877,7 @@ private:
         {
             m_nid.hIcon = LoadIconW( nullptr, IDI_APPLICATION );
         }
-        lstrcpynW( m_nid.szTip, L"SpaceDragLite", ARRAYSIZE( m_nid.szTip ) );
+        lstrcpynW( m_nid.szTip, L"SpaceDragLite v0.1", ARRAYSIZE( m_nid.szTip ) );
         m_trayIconAdded = Shell_NotifyIconW( NIM_ADD, &m_nid ) != FALSE;
         return m_trayIconAdded;
     }
